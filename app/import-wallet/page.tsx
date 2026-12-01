@@ -8,25 +8,37 @@ import { SparklesCore } from '@/components/ui/sparkles';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  exportSigningKey,
-  importWalletFromMnemonic,
-  importWalletFromPrivateKey,
-  signMessage,
-} from '@/lib/wallet';
-import { completeWalletAuthFlow, completeWalletFlow } from '@/lib/wallet-complete';
+import { DERIVATION_PATH, exportSigningKey, normalizeMnemonic, phraseKeypair, signMessage } from '@/lib/wallet';
+import { completeWalletAuthFlow, type WalletAuthSuccess } from '@/lib/wallet-complete';
+import { signInWithPhrase } from '@/lib/phrase-signin';
 import { discoverPasskeyPrf } from '@/lib/passkey';
 // import { recoverPasskeyAccount, handoffPasskeyAccount } from '@/lib/passkey-wallet';
 import { readPasskeyVault, savePasskeyVault } from '@/lib/passkey-vault-store';
 import { WEK_INFO, openVault, unwrapWek } from '@/lib/vault-crypto';
-import { IMPORTED_RECOVERY_INFO, MNEMONIC_RECOVERY_INFO, fetchExistingVault, publishRootVault } from '@/lib/publish-vault';
-import * as bip39 from 'bip39';
+import { MNEMONIC_RECOVERY_INFO, fetchExistingVault, publishRootVault } from '@/lib/publish-vault';
 import { getPendingAuthParams } from '@/lib/auth-actions';
 import type { LoginParams } from '@/lib/params';
 
-function buildChallengeMessage(state: string): string {
-  const timestamp = Date.now();
-  return `Login to MySocial\n${timestamp}\n${state}`;
+/** After a phrase sign-in: make sure the account's vault exists, then hand the session back. */
+async function finishPhraseSignIn(data: WalletAuthSuccess, mnemonic: string) {
+  if (!data.session_access_token) throw new Error('Could not complete sign in.');
+  const address = data.user?.address;
+  if (!address) throw new Error('Could not complete sign in.');
+  const existing = await fetchExistingVault(data.session_access_token);
+  if (!existing) {
+    await publishRootVault({
+      accessToken: data.session_access_token,
+      address,
+      plaintext: { kind: 'mnemonic', mnemonic, derivationPath: DERIVATION_PATH },
+      recoveryPhrase: mnemonic,
+      recoveryInfo: MNEMONIC_RECOVERY_INFO,
+      sign: (message) => signMessage(mnemonic, message),
+      usePasskey: false,
+    });
+  } else if (existing.credentialId && existing.prfWrappedWek && existing.prfSalt) {
+    await savePasskeyVault(existing);
+  }
+  completeWalletAuthFlow(data, exportSigningKey(mnemonic), mnemonic);
 }
 
 export default function ImportWalletPage() {
@@ -37,9 +49,13 @@ export default function ImportWalletPage() {
   // const [nativePasskeyBusy, setNativePasskeyBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // `?method=passkey` (login screen "Restore with passkey"): lead with the passkey button.
+  const [passkeyFirst, setPasskeyFirst] = useState(false);
 
   useEffect(() => {
-    textareaRef.current?.focus();
+    const method = new URLSearchParams(window.location.search).get('method');
+    setPasskeyFirst(method === 'passkey');
+    if (method !== 'passkey') textareaRef.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -54,24 +70,8 @@ export default function ImportWalletPage() {
     setError(null);
 
     try {
-      let address: string;
-      let signKey: string;
-
-      if (trimmed.includes(' ')) {
-        address = await importWalletFromMnemonic(trimmed);
-        signKey = trimmed;
-      } else if (trimmed.startsWith('0x') || /^[a-fA-F0-9]{64}$/.test(trimmed)) {
-        address = await importWalletFromPrivateKey(trimmed);
-        signKey = trimmed;
-      } else {
-        const keyArray = trimmed.split(',').map(Number);
-        if (keyArray.length === 32) {
-          address = await importWalletFromPrivateKey(trimmed);
-          signKey = trimmed;
-        } else {
-          throw new Error('Invalid input. Enter a mnemonic phrase (12-24 words) or private key (hex or comma-separated).');
-        }
-      }
+      const mnemonic = normalizeMnemonic(trimmed);
+      phraseKeypair(mnemonic);
 
       const freshParams = await getPendingAuthParams();
       setPendingParams(freshParams);
@@ -80,72 +80,10 @@ export default function ImportWalletPage() {
         return;
       }
 
-      const message = buildChallengeMessage(freshParams.state);
-      const signature = await signMessage(signKey, message);
-
-      const res = await fetch('/api/auth/wallet-callback', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address,
-          message,
-          signature,
-          state: freshParams.state,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        const errMsg = data.message ?? data.error ?? 'Authentication failed';
-        setError(errMsg);
-        return;
-      }
-
-      if (data.success && data.mode && data.returnOrigin) {
-        if (!data.session_access_token) {
-          setError('Could not store the encrypted wallet vault.');
-          return;
-        }
-        if (trimmed.includes(' ')) {
-          const existing = await fetchExistingVault(data.session_access_token)
-          if (!existing) {
-            await publishRootVault({
-              accessToken: data.session_access_token,
-              address,
-              plaintext: {
-                kind: 'mnemonic',
-                mnemonic: trimmed,
-                derivationPath: "m/44'/6976'/0'/0'/0'",
-              },
-              recoveryPhrase: trimmed,
-              recoveryInfo: MNEMONIC_RECOVERY_INFO,
-              sign: (message) => signMessage(trimmed, message),
-              usePasskey: false,
-            })
-          } else if (existing.credentialId && existing.prfWrappedWek && existing.prfSalt) {
-            await savePasskeyVault(existing)
-          }
-          completeWalletAuthFlow(data, exportSigningKey(trimmed), trimmed)
-          return
-        } else {
-          const recoveryPhrase = bip39.generateMnemonic(128)
-          const record = await publishRootVault({
-            accessToken: data.session_access_token,
-            address,
-            plaintext: { kind: 'private-key', privateKey: trimmed },
-            recoveryPhrase,
-            recoveryInfo: IMPORTED_RECOVERY_INFO,
-            sign: (message) => signMessage(trimmed, message),
-          })
-          if (record.credentialId) await savePasskeyVault(record)
-          window.alert(`Save this recovery phrase. It unlocks the imported key:\n\n${recoveryPhrase}`)
-        }
-        completeWalletAuthFlow(data, exportSigningKey(trimmed));
-      } else {
-        completeWalletFlow(address, 'import');
-      }
+      // A phrase that belongs to a Google/Apple account signs in to that account; a phrase with
+      // no account becomes a phrase account.
+      const data = await signInWithPhrase(mnemonic, freshParams.state, { registerIfMissing: true });
+      await finishPhraseSignIn(data, mnemonic);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed');
     } finally {
@@ -243,38 +181,10 @@ export default function ImportWalletPage() {
       passkey.prfOutput.fill(0);
       const plaintext = await openVault(record, wek);
       wek.fill(0);
-      const signKey = plaintext.kind === 'mnemonic' ? plaintext.mnemonic : plaintext.privateKey;
-      const address = plaintext.kind === 'mnemonic'
-        ? await importWalletFromMnemonic(signKey)
-        : await importWalletFromPrivateKey(signKey);
 
-      const message = buildChallengeMessage(freshParams.state);
-      const signature = await signMessage(signKey, message);
-      const res = await fetch('/api/auth/wallet-callback', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address,
-          message,
-          signature,
-          state: freshParams.state,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.message ?? data.error ?? 'Authentication failed');
-        return;
-      }
-      if (data.success && data.mode && data.returnOrigin) {
-        completeWalletAuthFlow(
-          data,
-          exportSigningKey(signKey),
-          plaintext.kind === 'mnemonic' ? plaintext.mnemonic : undefined,
-        );
-        return;
-      }
-      completeWalletFlow(address, 'import');
+      // Passkey -> vault -> phrase -> lookup -> the account's session.
+      const data = await signInWithPhrase(plaintext.mnemonic, freshParams.state, { registerIfMissing: false });
+      completeWalletAuthFlow(data, exportSigningKey(plaintext.mnemonic), plaintext.mnemonic);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Passkey sign-in failed');
     } finally {
@@ -331,22 +241,22 @@ export default function ImportWalletPage() {
       </header>
 
       <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center p-4 pb-8 pointer-events-none">
-        <div className="w-full max-w-[420px] -translate-y-[min(14dvh,4.75rem)] sm:-translate-y-[min(16dvh,5.25rem)] pointer-events-auto">
+        <div className="flex w-full max-w-[420px] flex-col -translate-y-[min(14dvh,4.75rem)] sm:-translate-y-[min(16dvh,5.25rem)] pointer-events-auto">
         <div className="rounded-lg border border-border bg-card p-6 shadow-lg">
           <div className="space-y-6">
             <div className="flex flex-col items-center gap-2">
               <h1 className="font-chakra-petch text-2xl font-semibold text-center">
-                Import Wallet
+                Use Recovery Phrase
               </h1>
               <p className="text-xs font-[var(--font-chakra-petch)] text-muted-foreground text-center">
-                Enter your mnemonic phrase or private key to restore your wallet.
+                Enter your 12-word recovery phrase to sign in to your account.
               </p>
             </div>
 
             <div className="space-y-2">
               <Textarea
                 ref={textareaRef}
-                placeholder="Enter mnemonic phrase (12-24 words) or private key"
+                placeholder="Enter your 12-word recovery phrase"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 className="min-h-[100px] font-space-grotesk text-sm transition-colors focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-white/22"
@@ -395,8 +305,12 @@ export default function ImportWalletPage() {
         </Button>
         */}
         <Button
-          variant="ghost"
-          className="mt-3 w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground"
+          variant={passkeyFirst ? 'default' : 'ghost'}
+          className={
+            passkeyFirst
+              ? 'order-first mb-3 w-full font-chakra-petch py-3'
+              : 'mt-3 w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground'
+          }
           onClick={handlePasskeySignIn}
           disabled={isImporting || pendingParams === null}
         >

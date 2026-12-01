@@ -3,8 +3,6 @@ import type { AuthProvider } from './params';
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'https://salt.testnet.mysocial.network';
 const AUTH_CALLBACK_PATH =
   process.env.NEXT_PUBLIC_AUTH_CALLBACK_PATH ?? '/auth/provider/callback';
-const AUTH_WALLET_CALLBACK_PATH =
-  process.env.NEXT_PUBLIC_AUTH_WALLET_CALLBACK_PATH ?? '/auth/wallet/callback';
 
 export interface ProviderCallbackRequest {
   provider: AuthProvider;
@@ -60,23 +58,28 @@ export async function exchangeProviderCode(
   return data;
 }
 
-export interface WalletAuthRequest {
-  address: string;
-  message: string;
-  signature: string;
-  client_id: string;
-  redirect_uri: string;
-  state: string;
-  nonce: string;
-  request_id?: string;
+export class PhraseAccountError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+    this.name = 'PhraseAccountError';
+  }
 }
 
-export async function exchangeWalletAuth(
-  body: WalletAuthRequest
-): Promise<ProviderCallbackResponse> {
-  const path = AUTH_WALLET_CALLBACK_PATH.startsWith('/')
-    ? AUTH_WALLET_CALLBACK_PATH
-    : `/${AUTH_WALLET_CALLBACK_PATH}`;
+export interface PhraseAccountSession {
+  address: string;
+  kind: 'social' | 'phrase';
+  members: { zkLogin?: { iss: string; addressSeed: string }; phrasePublicKey: string };
+  session_access_token: string;
+  refresh_token?: string;
+  expires_in: number;
+}
+
+/** `POST /account/lookup` or `POST /account/phrase` on the salt service. */
+export async function phraseAccountSession(
+  mode: 'lookup' | 'register',
+  body: { phrasePublicKey: string; signature: string; nonce: string; clientId: string },
+): Promise<PhraseAccountSession> {
+  const path = mode === 'lookup' ? '/account/lookup' : '/account/phrase';
   const url = `${API_BASE.replace(/\/$/, '')}${path}`;
   let res: Response;
   try {
@@ -87,18 +90,13 @@ export async function exchangeWalletAuth(
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Unknown error';
-    throw new Error(
-      `Backend unreachable (${url}): ${msg}. Verify NEXT_PUBLIC_API_BASE_URL.`
-    );
+    throw new Error(`Backend unreachable (${url}): ${msg}. Verify NEXT_PUBLIC_API_BASE_URL.`);
   }
-
   if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Wallet auth exchange failed: ${res.status} ${text}`);
+    throw new PhraseAccountError(res.status, (await res.text()) || `Account request failed: ${res.status}`);
   }
-
-  const data = (await res.json()) as ProviderCallbackResponse;
-  if (!data.code || !data.session_access_token || !data.refresh_token || data.expires_in == null) {
+  const data = (await res.json()) as PhraseAccountSession;
+  if (!data.address || !data.session_access_token || data.expires_in == null) {
     throw new Error('Invalid response: missing required MySocial session');
   }
   return data;

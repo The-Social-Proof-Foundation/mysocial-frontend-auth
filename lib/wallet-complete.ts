@@ -26,56 +26,6 @@ export function isSafeOrigin(origin: string): boolean {
   }
 }
 
-function normalizeToOrigin(value: string): string | null {
-  try {
-    const url = new URL(value.startsWith('http') ? value : `https://${value}`);
-    const origin = `${url.protocol}//${url.host}`;
-    return isSafeOrigin(origin) ? origin : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Get the target origin for postMessage to the opener (main app).
- * Uses URL param return_origin, then persisted sessionStorage (from ReturnOriginPersister),
- * then NEXT_PUBLIC_APP_REDIRECT_URI, then document.referrer.
- * Only returns validated safe origins.
- */
-function getTargetOrigin(): string | null {
-  if (typeof window === 'undefined') return null;
-
-  const params = new URLSearchParams(window.location.search);
-  const returnOrigin = params.get('return_origin');
-  if (returnOrigin) {
-    const origin = normalizeToOrigin(returnOrigin);
-    if (origin) return origin;
-  }
-
-  const appUri = process.env.NEXT_PUBLIC_APP_REDIRECT_URI?.trim();
-  if (appUri) {
-    const origin = normalizeToOrigin(appUri);
-    if (origin) return origin;
-  }
-
-  const stored = sessionStorage.getItem(STORAGE_KEY);
-  if (stored && isSafeOrigin(stored)) return stored;
-
-  if (document.referrer) {
-    const origin = normalizeToOrigin(document.referrer);
-    if (origin) return origin;
-  }
-  return null;
-}
-
-export interface WalletResultMessage {
-  type: 'MYSOCIAL_WALLET_RESULT';
-  address: string;
-  source: 'create' | 'import';
-  mnemonic?: string;
-  privateKey?: string;
-}
-
 export interface WalletAuthSuccess {
   success: true;
   mode: 'popup' | 'redirect';
@@ -86,7 +36,7 @@ export interface WalletAuthSuccess {
   session_access_token?: string;
   refresh_token?: string;
   expires_in?: number;
-  user?: { address?: string; sub?: string; email?: string; [key: string]: unknown };
+  user?: { address?: string; sub?: string; email?: string; accountKind?: string; [key: string]: unknown };
   state: string;
   nonce: string;
   clientId: string;
@@ -168,47 +118,5 @@ export function completeWalletAuthFlow(success: WalletAuthSuccess, signingKey?: 
     if (success.expires_in != null) hashParams.set('expires_in', String(success.expires_in));
     const hash = hashParams.toString();
     window.location.href = hash ? `${redirectUrl.toString()}#${hash}` : redirectUrl.toString();
-  }
-}
-
-/**
- * Complete the wallet flow: if in a popup, postMessage to opener and close.
- * Otherwise redirect to the app with address in query params.
- * Use when no auth params (fallback for direct nav); prefer completeWalletAuthFlow when session tokens are available.
- */
-export function completeWalletFlow(
-  address: string,
-  source: 'create' | 'import',
-): void {
-  if (typeof window === 'undefined') return;
-
-  const targetOrigin = getTargetOrigin();
-
-  if (window.opener && targetOrigin) {
-    try {
-      const message: WalletResultMessage = {
-        type: 'MYSOCIAL_WALLET_RESULT',
-        address,
-        source,
-      };
-      window.opener.postMessage(message, targetOrigin);
-      window.close();
-    } catch {
-      console.error('[wallet-complete] postMessage failed');
-      fallbackRedirect(address);
-    }
-  } else {
-    fallbackRedirect(address);
-  }
-}
-
-function fallbackRedirect(address: string): void {
-  const redirectUri = process.env.NEXT_PUBLIC_APP_REDIRECT_URI?.trim();
-  if (redirectUri) {
-    const url = new URL(redirectUri);
-    url.searchParams.set('address', address);
-    window.location.href = url.toString();
-  } else {
-    window.location.href = '/';
   }
 }

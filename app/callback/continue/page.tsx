@@ -29,7 +29,13 @@ interface CallbackError {
   debug?: Record<string, unknown>;
 }
 
+/**
+ * Hand the session back to the app. `user.address` is the account address when the sign-in
+ * already has an account; otherwise `needsAccount` tells the app to create it (the phrase is
+ * generated on the app's device, never here).
+ */
 function finishLogin(success: CallbackSuccess) {
+  const needsAccount = !success.user?.address;
   if (success.mode === 'popup' && window.opener) {
     window.opener.postMessage(
       {
@@ -41,6 +47,7 @@ function finishLogin(success: CallbackSuccess) {
         ...(success.refresh_token != null && { refresh_token: success.refresh_token }),
         ...(success.expires_in != null && { expires_in: success.expires_in }),
         ...(success.user != null && { user: success.user }),
+        ...(needsAccount && { needsAccount: true }),
         state: success.state,
         nonce: success.nonce,
         clientId: success.clientId,
@@ -56,6 +63,8 @@ function finishLogin(success: CallbackSuccess) {
   redirectUrl.searchParams.set('code', success.code);
   if (success.user?.address) {
     redirectUrl.searchParams.set('address', success.user.address);
+  } else {
+    redirectUrl.searchParams.set('needsAccount', 'true');
   }
   if (success.user?.sub) {
     redirectUrl.searchParams.set('sub', success.user.sub);
@@ -193,9 +202,7 @@ function CallbackContent() {
           return;
         }
 
-        const user = success.user ? { ...success.user } : undefined;
-        if (user) delete user.address;
-        finishLogin({ ...success, user });
+        finishLogin(success);
       } catch {
         if (!cancelled) {
           setErrorMessage('Unable to complete sign in. Please try again.');

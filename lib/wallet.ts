@@ -3,52 +3,33 @@
 import { Ed25519Keypair } from '@socialproof/myso/keypairs/ed25519';
 import * as bip39 from 'bip39';
 
-const DERIVATION_PATH = "m/44'/6976'/0'/0'/0'";
+export const DERIVATION_PATH = "m/44'/6976'/0'/0'/0'";
 
+/** Every account is rooted in a 12-word phrase (BIP39, 128-bit entropy). */
 export async function generateNewWallet(): Promise<{ address: string; mnemonic: string }> {
   const mnemonic = bip39.generateMnemonic(128);
-
   if (!bip39.validateMnemonic(mnemonic)) {
     throw new Error('Generated mnemonic is invalid');
   }
-
-  const keypair = Ed25519Keypair.deriveKeypair(mnemonic, DERIVATION_PATH);
-  const address = keypair.getPublicKey().toMySoAddress();
-
-  const restoredKeypair = Ed25519Keypair.deriveKeypair(mnemonic, DERIVATION_PATH);
-  const restoredAddress = restoredKeypair.getPublicKey().toMySoAddress();
-  if (address !== restoredAddress) {
-    throw new Error('Wallet generation validation failed: stored mnemonic cannot restore same address');
-  }
-
-  return { address, mnemonic };
+  return { address: phraseKeypair(mnemonic).toMySoAddress(), mnemonic };
 }
 
-export async function importWalletFromMnemonic(mnemonic: string): Promise<string> {
-  const words = mnemonic.trim().split(/\s+/);
-  if (words.length < 12 || words.length > 24) {
-    throw new Error('Invalid mnemonic: must be 12-24 words');
+/** The phrase key (account seed) for a recovery phrase. Validates the BIP39 checksum. */
+export function phraseKeypair(mnemonic: string): Ed25519Keypair {
+  const normalized = normalizeMnemonic(mnemonic);
+  if (!bip39.validateMnemonic(normalized)) {
+    throw new Error("This isn't a valid recovery phrase. Check the words and their order.");
   }
-
-  const keypair = Ed25519Keypair.deriveKeypair(mnemonic, DERIVATION_PATH);
-  const address = keypair.getPublicKey().toMySoAddress();
-
-  const restoredKeypair = Ed25519Keypair.deriveKeypair(mnemonic, DERIVATION_PATH);
-  const restoredAddress = restoredKeypair.getPublicKey().toMySoAddress();
-  if (address !== restoredAddress) {
-    throw new Error('Mnemonic import validation failed: stored mnemonic cannot restore same address');
-  }
-
-  return address;
+  return Ed25519Keypair.deriveKeypair(normalized, DERIVATION_PATH);
 }
 
-export async function importWalletFromPrivateKey(privateKey: string): Promise<string> {
-  const keypair = Ed25519Keypair.fromSecretKey(secretKeyBytes(privateKey));
-  return keypair.getPublicKey().toMySoAddress();
+export function normalizeMnemonic(mnemonic: string): string {
+  return mnemonic.trim().toLowerCase().split(/\s+/).join(' ');
 }
 
-async function getKeypairFromPrivateKey(privateKey: string): Promise<Ed25519Keypair> {
-  return Ed25519Keypair.fromSecretKey(secretKeyBytes(privateKey));
+/** Hex Ed25519 public key of the phrase key (the phrase member of a social account). */
+export function phrasePublicKeyHex(mnemonic: string): string {
+  return toHex(phraseKeypair(mnemonic).getPublicKey().toRawBytes());
 }
 
 export function getAppRedirectUri(): string {
@@ -58,67 +39,28 @@ export function getAppRedirectUri(): string {
   return 'http://localhost:3000';
 }
 
-/**
- * Sign a message with Ed25519. Accepts mnemonic (12-24 words) or private key (hex or comma-separated).
- * Returns base64-encoded Ed25519 SimpleSignature (97 bytes: 0x00 + 64-byte sig + 32-byte pubkey)
- * to match myso-salt-service auth_wallet_callback expectations.
- */
-export function exportSigningKey(mnemonicOrPrivateKey: string): string {
-  const trimmed = mnemonicOrPrivateKey.trim();
-  const keypair = trimmed.includes(' ')
-    ? Ed25519Keypair.deriveKeypair(trimmed, DERIVATION_PATH)
-    : Ed25519Keypair.fromSecretKey(secretKeyBytes(trimmed));
-  return keypair.getSecretKey();
+/** The phrase key's secret (bech32), handed to the opener on popup completion only. */
+export function exportSigningKey(mnemonic: string): string {
+  return phraseKeypair(mnemonic).getSecretKey();
 }
 
-export async function signMessage(
-  mnemonicOrPrivateKey: string,
-  message: string
-): Promise<string> {
-  const trimmed = mnemonicOrPrivateKey.trim();
-  let keypair: Ed25519Keypair;
-
-  if (trimmed.includes(' ')) {
-    const words = trimmed.split(/\s+/);
-    if (words.length < 12 || words.length > 24) {
-      throw new Error('Invalid mnemonic: must be 12-24 words');
-    }
-    keypair = Ed25519Keypair.deriveKeypair(trimmed, DERIVATION_PATH);
-  } else {
-    keypair = await getKeypairFromPrivateKey(trimmed);
-  }
-
-  const messageBytes = new TextEncoder().encode(message);
-  const sigBytes = await keypair.sign(messageBytes);
+/**
+ * Sign a UTF-8 message with the phrase key. Returns a base64 Ed25519 SimpleSignature
+ * (97 bytes: 0x00 + 64-byte signature + 32-byte public key), as the salt service expects.
+ */
+export async function signMessage(mnemonic: string, message: string): Promise<string> {
+  const keypair = phraseKeypair(mnemonic);
+  const sigBytes = await keypair.sign(new TextEncoder().encode(message));
   const pubkeyBytes = keypair.getPublicKey().toRawBytes();
-
   const simpleSig = new Uint8Array(1 + sigBytes.length + pubkeyBytes.length);
   simpleSig[0] = 0x00;
   simpleSig.set(sigBytes, 1);
   simpleSig.set(pubkeyBytes, 1 + sigBytes.length);
-
-  return uint8ArrayToBase64(simpleSig);
-}
-
-function secretKeyBytes(privateKey: string): Uint8Array {
-  if (privateKey.startsWith('0x')) {
-    const hex = privateKey.slice(2);
-    if (hex.length !== 64) {
-      throw new Error('Invalid private key: hex key must be 64 characters (32 bytes)');
-    }
-    return new Uint8Array(hex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16)));
-  }
-  const keyArray = privateKey.split(',').map(Number);
-  if (keyArray.length !== 32) {
-    throw new Error('Invalid private key: must be 32 bytes');
-  }
-  return new Uint8Array(keyArray);
-}
-
-function uint8ArrayToBase64(bytes: Uint8Array): string {
   let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
+  for (let i = 0; i < simpleSig.length; i++) binary += String.fromCharCode(simpleSig[i]);
   return btoa(binary);
+}
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }

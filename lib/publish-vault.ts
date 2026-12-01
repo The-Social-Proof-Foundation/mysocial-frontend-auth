@@ -1,5 +1,4 @@
 import {
-  IMPORTED_RECOVERY_INFO,
   MNEMONIC_RECOVERY_INFO,
   recoveryIkmForPhrase,
   sealVault,
@@ -108,4 +107,4 @@ export async function publishRootVault(input: {
   return record
 }
 
-export { MNEMONIC_RECOVERY_INFO, IMPORTED_RECOVERY_INFO }
+export { MNEMONIC_RECOVERY_INFO }

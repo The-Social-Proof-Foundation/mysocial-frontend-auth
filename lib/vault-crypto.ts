@@ -1,18 +1,15 @@
 /**
- * Root wallet vault. The server and localStorage only ever see ciphertext.
- * Mnemonic vaults store the phrase and derivation path. Imported vaults store
- * the private key. The signing seed is derived when the vault is unlocked.
+ * Account vault. The server and localStorage only ever see ciphertext.
+ * The vault always holds the account's recovery phrase and derivation path; the account
+ * seed is derived when it is unlocked.
  */
 
 export const WEK_INFO = 'mysocial/wallet-wek/v1'
 // The WEK is random. Do not derive it from zkLogin, the prover, or the OAuth subject.
 export const MNEMONIC_RECOVERY_INFO = 'mysocial/wallet-recovery/mnemonic/v1'
-export const IMPORTED_RECOVERY_INFO = 'mysocial/wallet-recovery/imported/v1'
 export const VAULT_VERSION = 1
 
-export type VaultPlaintext =
-  | { kind: 'mnemonic'; mnemonic: string; derivationPath: string }
-  | { kind: 'private-key'; privateKey: string }
+export type VaultPlaintext = { kind: 'mnemonic'; mnemonic: string; derivationPath: string }
 
 export type EncryptedVault = {
   version: number
@@ -160,14 +157,6 @@ export async function openVault(
   if (parsed.kind === 'mnemonic') {
     if (!parsed.mnemonic || !parsed.derivationPath) throw new Error('Mnemonic vault is incomplete')
     return { kind: 'mnemonic', mnemonic: parsed.mnemonic, derivationPath: parsed.derivationPath }
-  }
-  if (parsed.kind === 'private-key' && parsed.privateKey) {
-    return { kind: 'private-key', privateKey: parsed.privateKey }
-  }
-  // DripDrop iOS seals Google / Apple (zkLogin) accounts' salt here; that sign-in is the proof.
-  const kind = (parsed as { kind?: string }).kind
-  if (kind === 'zklogin-salt' || kind === 'contra-seed') {
-    throw new Error('This passkey backs up a social sign-in. Continue with Google or Apple instead.')
   }
   throw new Error('Unknown vault contents')
 }

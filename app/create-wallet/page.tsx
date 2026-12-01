@@ -7,19 +7,15 @@ import { BackgroundCells } from '@/components/ui/background-ripple-effect';
 import { SparklesCore } from '@/components/ui/sparkles';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
-import { exportSigningKey, generateNewWallet, signMessage } from '@/lib/wallet';
-import { completeWalletAuthFlow, completeWalletFlow } from '@/lib/wallet-complete';
+import { DERIVATION_PATH, exportSigningKey, generateNewWallet, signMessage } from '@/lib/wallet';
+import { completeWalletAuthFlow } from '@/lib/wallet-complete';
+import { registerPhraseAccount } from '@/lib/phrase-signin';
 import { MNEMONIC_RECOVERY_INFO, publishRootVault } from '@/lib/publish-vault';
 import { enrollPasskeyForVault } from '@/lib/passkey';
 import { savePasskeyVault } from '@/lib/passkey-vault-store';
 import { getPendingAuthParams } from '@/lib/auth-actions';
 // import { createPasskeyAccount, handoffPasskeyAccount } from '@/lib/passkey-wallet';
 import type { LoginParams } from '@/lib/params';
-
-function buildChallengeMessage(state: string): string {
-  const timestamp = Date.now();
-  return `Login to MySocial\n${timestamp}\n${state}`;
-}
 
 export default function CreateWalletPage() {
   const [pendingParams, setPendingParams] = useState<LoginParams | null | undefined>(undefined);
@@ -80,40 +76,13 @@ export default function CreateWalletPage() {
         return;
       }
 
-      const message = buildChallengeMessage(freshParams.state);
-      const signature = await signMessage(wallet.mnemonic, message);
-
-      const res = await fetch('/api/auth/wallet-callback', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address: wallet.address,
-          message,
-          signature,
-          state: freshParams.state,
-        }),
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        const errMsg = data.message ?? data.error ?? 'Authentication failed';
-        setError(errMsg);
+      const data = await registerPhraseAccount(wallet.mnemonic, freshParams.state);
+      if (!data.session_access_token) {
+        setError('Could not store the encrypted wallet vault.');
         return;
       }
-
-      if (data.success && data.mode && data.returnOrigin) {
-        if (!data.session_access_token) {
-          setError('Could not store the encrypted wallet vault.');
-          return;
-        }
-        setBackupAuth(data)
-        setStep('backup')
-        return
-      } else {
-        completeWalletFlow(wallet.address, 'create');
-      }
+      setBackupAuth(data);
+      setStep('backup');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Authentication failed');
     } finally {
@@ -137,7 +106,7 @@ export default function CreateWalletPage() {
         plaintext: {
           kind: 'mnemonic',
           mnemonic: wallet.mnemonic,
-          derivationPath: "m/44'/6976'/0'/0'/0'",
+          derivationPath: DERIVATION_PATH,
         },
         recoveryPhrase: wallet.mnemonic,
         recoveryInfo: MNEMONIC_RECOVERY_INFO,
