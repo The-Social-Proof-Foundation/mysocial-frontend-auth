@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Fingerprint, Plus, Wallet } from 'lucide-react';
+import { ArrowLeft, Fingerprint, UserPlus, Wallet } from 'lucide-react';
 import { BackgroundCells } from '@/components/ui/background-ripple-effect';
 import { SparklesCore } from '@/components/ui/sparkles';
 import { Button } from '@/components/ui/button';
@@ -287,38 +287,38 @@ export default function ImportWalletPage() {
               )}
             </Button>
 
-            <div className="flex flex-col items-center">
-              <Button
-                variant="ghost"
-                className="w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground"
-                onClick={handlePasskeySignIn}
-                disabled={isImporting || pendingParams === null}
-              >
-                {passkeyBusy ? (
-                  <LoadingSpinner />
-                ) : (
-                  <>
-                    <Fingerprint className="mr-2 h-4 w-4" />
-                    Restore with passkey
-                  </>
-                )}
-              </Button>
-
-              <div className="flex w-full items-center py-3">
-                <div className="flex-grow border-t border-white/20" />
-                <span className="px-3 text-xs font-[var(--font-chakra-petch)] text-muted-foreground">Or</span>
-                <div className="flex-grow border-t border-white/20" />
-              </div>
-
-              <Link
-                href={createWalletHref}
-                className="inline-flex items-center pt-1 text-xs font-[var(--font-chakra-petch)] text-muted-foreground transition-colors hover:text-foreground"
-              >
-                <Plus className="mr-1.5 h-3.5 w-3.5" />
-                Generate new account
-              </Link>
-            </div>
+            <Button
+              variant="ghost"
+              className="w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground"
+              onClick={handlePasskeySignIn}
+              disabled={isImporting || pendingParams === null}
+            >
+              {passkeyBusy ? (
+                <LoadingSpinner />
+              ) : (
+                <>
+                  <Fingerprint className="mr-2 h-4 w-4" />
+                  Restore with passkey
+                </>
+              )}
+            </Button>
           </div>
+        </div>
+
+        <div className="flex flex-col items-center pt-2">
+          <div className="flex w-full items-center py-3">
+            <div className="flex-grow border-t border-white/20" />
+            <span className="px-3 text-xs font-[var(--font-chakra-petch)] text-muted-foreground">Or</span>
+            <div className="flex-grow border-t border-white/20" />
+          </div>
+
+          <Link
+            href={createWalletHref}
+            className="inline-flex items-center pt-1 text-xs font-[var(--font-chakra-petch)] text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <UserPlus className="mr-1.5 h-3.5 w-3.5" />
+            Generate new account
+          </Link>
         </div>
         {/* Native seedless passkey wallet — disabled; PRF restore only.
         <Button
