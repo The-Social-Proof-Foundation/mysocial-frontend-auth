@@ -289,7 +289,7 @@ export default function ImportWalletPage() {
 
             <Button
               variant="ghost"
-              className="w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground"
+              className="-mt-3 h-8 w-full py-0 font-chakra-petch text-muted-foreground hover:bg-transparent hover:text-foreground"
               onClick={handlePasskeySignIn}
               disabled={isImporting || pendingParams === null}
             >
@@ -306,7 +306,7 @@ export default function ImportWalletPage() {
         </div>
 
         <div className="flex flex-col items-center pt-2">
-          <div className="flex w-full items-center py-3">
+          <div className="flex w-full items-center px-8 py-3">
             <div className="flex-grow border-t border-white/20" />
             <span className="px-3 text-xs font-[var(--font-chakra-petch)] text-muted-foreground">Or</span>
             <div className="flex-grow border-t border-white/20" />
