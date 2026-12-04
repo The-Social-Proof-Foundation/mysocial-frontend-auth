@@ -2,14 +2,14 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Fingerprint, Wallet } from 'lucide-react';
+import { ArrowLeft, Fingerprint, Plus, Wallet } from 'lucide-react';
 import { BackgroundCells } from '@/components/ui/background-ripple-effect';
 import { SparklesCore } from '@/components/ui/sparkles';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { DERIVATION_PATH, exportSigningKey, normalizeMnemonic, phraseKeypair, signMessage } from '@/lib/wallet';
-import { completeWalletAuthFlow, type WalletAuthSuccess } from '@/lib/wallet-complete';
+import { completeWalletAuthFlow, isSafeOrigin, type WalletAuthSuccess } from '@/lib/wallet-complete';
 import { signInWithPhrase } from '@/lib/phrase-signin';
 import { discoverPasskeyPrf } from '@/lib/passkey';
 // import { recoverPasskeyAccount, handoffPasskeyAccount } from '@/lib/passkey-wallet';
@@ -49,18 +49,19 @@ export default function ImportWalletPage() {
   // const [nativePasskeyBusy, setNativePasskeyBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  // `?method=passkey` (login screen "Restore with passkey"): lead with the passkey button.
-  const [passkeyFirst, setPasskeyFirst] = useState(false);
 
   useEffect(() => {
-    const method = new URLSearchParams(window.location.search).get('method');
-    setPasskeyFirst(method === 'passkey');
-    if (method !== 'passkey') textareaRef.current?.focus();
+    textareaRef.current?.focus();
   }, []);
 
   useEffect(() => {
     getPendingAuthParams().then(setPendingParams);
   }, []);
+
+  const createWalletHref =
+    pendingParams?.return_origin && isSafeOrigin(pendingParams.return_origin)
+      ? `/create-wallet?return_origin=${encodeURIComponent(pendingParams.return_origin)}`
+      : '/create-wallet';
 
   const handleImport = async () => {
     const trimmed = input.trim();
@@ -285,6 +286,38 @@ export default function ImportWalletPage() {
                 </>
               )}
             </Button>
+
+            <div className="flex flex-col items-center">
+              <Button
+                variant="ghost"
+                className="w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground"
+                onClick={handlePasskeySignIn}
+                disabled={isImporting || pendingParams === null}
+              >
+                {passkeyBusy ? (
+                  <LoadingSpinner />
+                ) : (
+                  <>
+                    <Fingerprint className="mr-2 h-4 w-4" />
+                    Restore with passkey
+                  </>
+                )}
+              </Button>
+
+              <div className="flex w-full items-center py-3">
+                <div className="flex-grow border-t border-white/20" />
+                <span className="px-3 text-xs font-[var(--font-chakra-petch)] text-muted-foreground">Or</span>
+                <div className="flex-grow border-t border-white/20" />
+              </div>
+
+              <Link
+                href={createWalletHref}
+                className="inline-flex items-center pt-1 text-xs font-[var(--font-chakra-petch)] text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <Plus className="mr-1.5 h-3.5 w-3.5" />
+                Generate new account
+              </Link>
+            </div>
           </div>
         </div>
         {/* Native seedless passkey wallet — disabled; PRF restore only.
@@ -304,25 +337,6 @@ export default function ImportWalletPage() {
           )}
         </Button>
         */}
-        <Button
-          variant={passkeyFirst ? 'default' : 'ghost'}
-          className={
-            passkeyFirst
-              ? 'order-first mb-3 w-full font-chakra-petch py-3'
-              : 'mt-3 w-full font-chakra-petch py-3 text-muted-foreground hover:bg-transparent hover:text-foreground'
-          }
-          onClick={handlePasskeySignIn}
-          disabled={isImporting || pendingParams === null}
-        >
-          {passkeyBusy ? (
-            <LoadingSpinner />
-          ) : (
-            <>
-              <Fingerprint className="mr-2 h-4 w-4" />
-              Restore with passkey
-            </>
-          )}
-        </Button>
         </div>
       </div>
     </div>

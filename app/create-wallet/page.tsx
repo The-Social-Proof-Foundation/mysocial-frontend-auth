@@ -202,7 +202,7 @@ export default function CreateWalletPage() {
               <p className="text-xs font-[var(--font-chakra-petch)] text-destructive text-center">{error}</p>
             )}
             <Button
-              className="w-full font-chakra-petch py-3 bg-button-surface text-foreground border border-border hover:border-white/15"
+              className="w-full font-chakra-petch py-3"
               onClick={handleGenerate}
               disabled={isSubmitting}
             >
@@ -306,7 +306,7 @@ export default function CreateWalletPage() {
               <p className="text-xs font-[var(--font-chakra-petch)] text-destructive text-center">{error}</p>
             )}
             <Button
-              className="w-full font-chakra-petch py-3 bg-button-surface text-foreground border border-border hover:border-white/15"
+              className="w-full font-chakra-petch py-3"
               onClick={handleGetStarted}
               disabled={isSubmitting || pendingParams === undefined || pendingParams === null}
             >
