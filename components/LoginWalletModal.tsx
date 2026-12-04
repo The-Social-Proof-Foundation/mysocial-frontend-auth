@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { KeyRound } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import {
   buildLoginUrl,
@@ -89,7 +88,7 @@ export function LoginWalletModal() {
   }
 
   return (
-    <div className="flex flex-col items-center gap-0 pointer-events-auto">
+    <div className="flex w-full flex-col items-center gap-0 px-6 pointer-events-auto">
       <Image src="/logo.svg" alt="MySocial" width={58} height={58} priority />
       <div className="flex flex-col items-center gap-1">
         <h1 className="text-muted-foreground text-base pt-4">Sign into the</h1>
@@ -98,7 +97,7 @@ export function LoginWalletModal() {
         </p>
       </div>
 
-      <div className="w-full max-w-[320px] space-y-2 pt-12">
+      <div className="w-full max-w-[400px] space-y-2 pt-12">
         {configuredProviders.map((provider) => {
           const url = pendingParams
             ? buildLoginUrlFromParams(pendingParams, provider)
@@ -133,7 +132,7 @@ export function LoginWalletModal() {
         })}
       </div>
 
-      <div className="relative flex items-center w-full max-w-[320px] pt-6 pb-4">
+      <div className="relative flex items-center w-full max-w-[400px] pt-6 pb-4">
         <div className="flex-grow border-t border-white/20" />
         <span className="px-3 text-xs font-[var(--font-chakra-petch)] text-muted-foreground">Or</span>
         <div className="flex-grow border-t border-white/20" />
@@ -142,10 +141,10 @@ export function LoginWalletModal() {
       {/* Recovery phrase sign-in; passkey restore and new accounts are offered from that page. */}
       <Link
         href={withReturnOrigin('/import-wallet')}
-        className="inline-flex items-center text-xs font-[var(--font-chakra-petch)] text-muted-foreground transition-colors hover:text-foreground"
+        className="group text-xs font-[var(--font-chakra-petch)] text-muted-foreground transition-colors hover:text-foreground"
       >
-        <KeyRound className="mr-1.5 h-3.5 w-3.5" />
-        Use recovery phrase
+        Don&apos;t have a social account?{' '}
+        <span className="text-blue-500 transition-colors group-hover:text-blue-400">Sign in.</span>
       </Link>
     </div>
   );
