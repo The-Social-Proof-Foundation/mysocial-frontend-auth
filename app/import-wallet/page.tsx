@@ -229,7 +229,7 @@ export default function ImportWalletPage() {
 
             <Button
               variant="ghost"
-              className="-mt-3 h-8 w-full py-0 font-chakra-petch text-muted-foreground hover:bg-transparent hover:text-foreground"
+              className="-mt-5 h-8 w-full py-0 font-chakra-petch text-muted-foreground hover:bg-transparent hover:text-foreground"
               onClick={handlePasskeySignIn}
               disabled={isImporting || pendingParams === null}
             >
