@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Fingerprint } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import {
   buildLoginUrl,
@@ -11,6 +12,7 @@ import {
 } from '@/lib/build-login-url';
 import { getConfiguredProviders } from '@/lib/providers';
 import { getPendingAuthParams } from '@/lib/auth-actions';
+import { signInWithPasskey } from '@/lib/passkey-signin';
 import { isSafeOrigin, STORAGE_KEY } from '@/lib/wallet-complete';
 import type { AuthProvider, LoginParams } from '@/lib/params';
 
@@ -28,6 +30,8 @@ export function LoginWalletModal() {
   const [navigating, setNavigating] = useState<AuthProvider | null>(null);
   const [pendingParams, setPendingParams] = useState<LoginParams | null>(null);
   const [pendingParamsLoaded, setPendingParamsLoaded] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
 
   const directLoginEnabled = isDirectLoginEnabled();
   const configuredProviders = getConfiguredProviders();
@@ -60,6 +64,19 @@ export function LoginWalletModal() {
     if (url) {
       setNavigating(provider);
       window.location.href = url;
+    }
+  };
+
+  const handlePasskeySignIn = async () => {
+    if (!pendingParams) return;
+    setPasskeyBusy(true);
+    setPasskeyError(null);
+    try {
+      await signInWithPasskey(pendingParams.state);
+    } catch (e) {
+      setPasskeyError(e instanceof Error ? e.message : 'Passkey sign-in failed');
+    } finally {
+      setPasskeyBusy(false);
     }
   };
 
@@ -98,6 +115,21 @@ export function LoginWalletModal() {
       </div>
 
       <div className="w-full max-w-[400px] space-y-2 pt-12">
+        {pendingParams ? (
+          <button
+            type="button"
+            onClick={() => void handlePasskeySignIn()}
+            disabled={passkeyBusy || !!navigating}
+            className="w-full h-11 flex items-center justify-center gap-4 rounded-md bg-button-hover border border-border text-white font-chakra-petch hover:bg-zinc-800/90 active:bg-button-surface active:border-zinc-800 transition-colors disabled:opacity-50"
+          >
+            {passkeyBusy ? (
+              <LoadingSpinner className="h-5 w-5" tone="foreground" />
+            ) : (
+              <Fingerprint className="h-5 w-5 flex-shrink-0" aria-hidden />
+            )}
+            <span>Sign in with passkey</span>
+          </button>
+        ) : null}
         {configuredProviders.map((provider) => {
           const url = pendingParams
             ? buildLoginUrlFromParams(pendingParams, provider)
@@ -112,7 +144,7 @@ export function LoginWalletModal() {
               key={provider}
               type="button"
               onClick={() => handleSocialLogin(provider)}
-              disabled={!!navigating}
+              disabled={!!navigating || passkeyBusy}
               className="w-full h-11 flex items-center justify-center gap-4 rounded-md bg-button-hover border border-border text-white font-chakra-petch hover:bg-zinc-800/90 active:bg-button-surface active:border-zinc-800 transition-colors disabled:opacity-50"
             >
               {isNavigating ? (
@@ -131,6 +163,12 @@ export function LoginWalletModal() {
           );
         })}
       </div>
+
+      {passkeyError ? (
+        <p className="w-full max-w-[400px] pt-3 text-center text-xs font-[var(--font-chakra-petch)] text-destructive">
+          {passkeyError}
+        </p>
+      ) : null}
 
       <div className="relative flex items-center w-full max-w-[400px] pt-6 pb-4">
         <div className="flex-grow border-t border-white/20" />

@@ -11,10 +11,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { DERIVATION_PATH, exportSigningKey, normalizeMnemonic, phraseKeypair, signMessage } from '@/lib/wallet';
 import { completeWalletAuthFlow, isSafeOrigin, type WalletAuthSuccess } from '@/lib/wallet-complete';
 import { signInWithPhrase } from '@/lib/phrase-signin';
-import { discoverPasskeyPrf } from '@/lib/passkey';
+import { signInWithPasskey } from '@/lib/passkey-signin';
 // import { recoverPasskeyAccount, handoffPasskeyAccount } from '@/lib/passkey-wallet';
-import { readPasskeyVault, savePasskeyVault } from '@/lib/passkey-vault-store';
-import { WEK_INFO, openVault, unwrapWek } from '@/lib/vault-crypto';
+import { savePasskeyVault } from '@/lib/passkey-vault-store';
 import { MNEMONIC_RECOVERY_INFO, fetchExistingVault, publishRootVault } from '@/lib/publish-vault';
 import { getPendingAuthParams } from '@/lib/auth-actions';
 import type { LoginParams } from '@/lib/params';
@@ -126,66 +125,7 @@ export default function ImportWalletPage() {
         return;
       }
 
-      const passkey = await discoverPasskeyPrf();
-      if (!passkey) {
-        setError('Passkey sign-in was cancelled.');
-        return;
-      }
-
-      let record = await readPasskeyVault(passkey.credentialId);
-      if (!record?.prfWrappedWek || !record.prfSalt) {
-        const vaultRes = await fetch(
-          `/api/wallet-vault/passkey?credentialId=${encodeURIComponent(passkey.credentialId)}`,
-        );
-        if (vaultRes.status === 404) {
-          passkey.prfOutput.fill(0);
-          setError('This passkey backup is not stored.');
-          return;
-        }
-        if (!vaultRes.ok) {
-          passkey.prfOutput.fill(0);
-          setError('Could not load the wallet vault.');
-          return;
-        }
-        const body = (await vaultRes.json()) as {
-          address?: string;
-          version?: number;
-          credentialId?: string;
-          prfSalt?: string;
-          prfWrappedWek?: string;
-          vault?: string;
-        };
-        if (!body.address || !body.prfSalt || !body.prfWrappedWek || !body.vault || !body.version) {
-          passkey.prfOutput.fill(0);
-          setError('This passkey backup is not stored.');
-          return;
-        }
-        record = {
-          version: body.version,
-          address: body.address,
-          credentialId: body.credentialId ?? passkey.credentialId,
-          prfSalt: body.prfSalt,
-          prfWrappedWek: body.prfWrappedWek,
-          recoveryWrappedWek: '',
-          recoveryKdfSalt: '',
-          vault: body.vault,
-        };
-        await savePasskeyVault(record);
-      }
-      if (!record?.prfWrappedWek || !record.prfSalt) {
-        passkey.prfOutput.fill(0);
-        setError('This passkey backup is not stored.');
-        return;
-      }
-
-      const wek = await unwrapWek(record.prfWrappedWek, record.prfSalt, passkey.prfOutput, WEK_INFO);
-      passkey.prfOutput.fill(0);
-      const plaintext = await openVault(record, wek);
-      wek.fill(0);
-
-      // Passkey -> vault -> phrase -> lookup -> the account's session.
-      const data = await signInWithPhrase(plaintext.mnemonic, freshParams.state, { registerIfMissing: false });
-      completeWalletAuthFlow(data, exportSigningKey(plaintext.mnemonic), plaintext.mnemonic);
+      await signInWithPasskey(freshParams.state);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Passkey sign-in failed');
     } finally {
