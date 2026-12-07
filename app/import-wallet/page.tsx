@@ -8,6 +8,8 @@ import { SparklesCore } from '@/components/ui/sparkles';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
 import { Textarea } from '@/components/ui/textarea';
+import type { Keypair } from '@socialproof/myso/cryptography';
+
 import { DERIVATION_PATH, exportSigningKey, normalizeMnemonic, phraseKeypair, signMessage } from '@/lib/wallet';
 import { completeWalletAuthFlow, isSafeOrigin, type WalletAuthSuccess } from '@/lib/wallet-complete';
 import { signInWithPhrase } from '@/lib/phrase-signin';
@@ -19,7 +21,7 @@ import { getPendingAuthParams } from '@/lib/auth-actions';
 import type { LoginParams } from '@/lib/params';
 
 /** After a phrase sign-in: make sure the account's vault exists, then hand the session back. */
-async function finishPhraseSignIn(data: WalletAuthSuccess, mnemonic: string) {
+async function finishPhraseSignIn(data: WalletAuthSuccess, mnemonic: string, keypair: Keypair) {
   if (!data.session_access_token) throw new Error('Could not complete sign in.');
   const address = data.user?.address;
   if (!address) throw new Error('Could not complete sign in.');
@@ -31,13 +33,13 @@ async function finishPhraseSignIn(data: WalletAuthSuccess, mnemonic: string) {
       plaintext: { kind: 'mnemonic', mnemonic, derivationPath: DERIVATION_PATH },
       recoveryPhrase: mnemonic,
       recoveryInfo: MNEMONIC_RECOVERY_INFO,
-      sign: (message) => signMessage(mnemonic, message),
+      sign: (message) => signMessage(keypair, message),
       usePasskey: false,
     });
   } else if (existing.credentialId && existing.prfWrappedWek && existing.prfSalt) {
     await savePasskeyVault(existing);
   }
-  completeWalletAuthFlow(data, exportSigningKey(mnemonic), mnemonic);
+  completeWalletAuthFlow(data, exportSigningKey(keypair), mnemonic);
 }
 
 export default function ImportWalletPage() {
@@ -82,8 +84,8 @@ export default function ImportWalletPage() {
 
       // A phrase that belongs to a Google/Apple account signs in to that account; a phrase with
       // no account becomes a phrase account.
-      const data = await signInWithPhrase(mnemonic, freshParams.state, { registerIfMissing: true });
-      await finishPhraseSignIn(data, mnemonic);
+      const { data, keypair } = await signInWithPhrase(mnemonic, freshParams.state, { registerIfMissing: true });
+      await finishPhraseSignIn(data, mnemonic, keypair);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Import failed');
     } finally {

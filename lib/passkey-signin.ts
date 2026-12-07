@@ -61,6 +61,6 @@ export async function signInWithPasskey(state: string): Promise<void> {
   } finally {
     passkey.prfOutput.fill(0);
   }
-  const data = await signInWithPhrase(mnemonic, state, { registerIfMissing: false });
-  completeWalletAuthFlow(data, exportSigningKey(mnemonic), mnemonic);
+  const { data, keypair } = await signInWithPhrase(mnemonic, state, { registerIfMissing: false });
+  completeWalletAuthFlow(data, exportSigningKey(keypair), mnemonic);
 }

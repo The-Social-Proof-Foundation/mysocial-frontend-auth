@@ -1,9 +1,11 @@
 'use client';
 
-import { Ed25519Keypair } from '@socialproof/myso/keypairs/ed25519';
+import type { Keypair } from '@socialproof/myso/cryptography';
+import { MLDSA65Keypair } from '@socialproof/myso/keypairs/mldsa65';
 import * as bip39 from 'bip39';
 
-export const DERIVATION_PATH = "m/44'/6976'/0'/0'/0'";
+/** The account key: ML-DSA-65, so accounts keep authorizing once the network requires post-quantum authorization. */
+export const DERIVATION_PATH = "m/94'/6976'/0'/0'/0'";
 
 /** Every account is rooted in a 12-word phrase (BIP39, 128-bit entropy). */
 export async function generateNewWallet(): Promise<{ address: string; mnemonic: string }> {
@@ -14,22 +16,26 @@ export async function generateNewWallet(): Promise<{ address: string; mnemonic: 
   return { address: phraseKeypair(mnemonic).toMySoAddress(), mnemonic };
 }
 
-/** The phrase key (account seed) for a recovery phrase. Validates the BIP39 checksum. */
-export function phraseKeypair(mnemonic: string): Ed25519Keypair {
+function validatedMnemonic(mnemonic: string): string {
   const normalized = normalizeMnemonic(mnemonic);
   if (!bip39.validateMnemonic(normalized)) {
     throw new Error("This isn't a valid recovery phrase. Check the words and their order.");
   }
-  return Ed25519Keypair.deriveKeypair(normalized, DERIVATION_PATH);
+  return normalized;
+}
+
+/** The phrase key (ML-DSA-65) for a recovery phrase. Validates the BIP39 checksum. */
+export function phraseKeypair(mnemonic: string): Keypair {
+  return MLDSA65Keypair.deriveKeypair(validatedMnemonic(mnemonic), DERIVATION_PATH);
 }
 
 export function normalizeMnemonic(mnemonic: string): string {
   return mnemonic.trim().toLowerCase().split(/\s+/).join(' ');
 }
 
-/** Hex Ed25519 public key of the phrase key (the phrase member of a social account). */
-export function phrasePublicKeyHex(mnemonic: string): string {
-  return toHex(phraseKeypair(mnemonic).getPublicKey().toRawBytes());
+/** Hex public key of a phrase key (the phrase member of a social account). */
+export function phrasePublicKeyHex(keypair: Keypair): string {
+  return toHex(keypair.getPublicKey().toRawBytes());
 }
 
 export function getAppRedirectUri(): string {
@@ -40,20 +46,19 @@ export function getAppRedirectUri(): string {
 }
 
 /** The phrase key's secret (bech32), handed to the opener on popup completion only. */
-export function exportSigningKey(mnemonic: string): string {
-  return phraseKeypair(mnemonic).getSecretKey();
+export function exportSigningKey(keypair: Keypair): string {
+  return keypair.getSecretKey();
 }
 
 /**
- * Sign a UTF-8 message with the phrase key. Returns a base64 Ed25519 SimpleSignature
- * (97 bytes: 0x00 + 64-byte signature + 32-byte public key), as the salt service expects.
+ * Sign a UTF-8 message with a phrase key. Returns a base64 SimpleSignature
+ * (`flag || signature || public key`), as the salt service expects.
  */
-export async function signMessage(mnemonic: string, message: string): Promise<string> {
-  const keypair = phraseKeypair(mnemonic);
+export async function signMessage(keypair: Keypair, message: string): Promise<string> {
   const sigBytes = await keypair.sign(new TextEncoder().encode(message));
   const pubkeyBytes = keypair.getPublicKey().toRawBytes();
   const simpleSig = new Uint8Array(1 + sigBytes.length + pubkeyBytes.length);
-  simpleSig[0] = 0x00;
+  simpleSig[0] = keypair.getPublicKey().flag();
   simpleSig.set(sigBytes, 1);
   simpleSig.set(pubkeyBytes, 1 + sigBytes.length);
   let binary = '';

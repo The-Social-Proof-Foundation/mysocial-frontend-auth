@@ -1,6 +1,8 @@
 'use client';
 
-import { phrasePublicKeyHex, signMessage } from '@/lib/wallet';
+import type { Keypair } from '@socialproof/myso/cryptography';
+
+import { phraseKeypair, phrasePublicKeyHex, signMessage } from '@/lib/wallet';
 import type { WalletAuthSuccess } from '@/lib/wallet-complete';
 import { accountLookupMessage, phraseAccountMessage } from '@/lib/account-messages';
 
@@ -23,14 +25,14 @@ async function challenge(): Promise<string> {
 
 async function request(
   mode: 'lookup' | 'register',
-  mnemonic: string,
+  keypair: Keypair,
   state: string,
 ): Promise<WalletAuthSuccess> {
-  const phrasePublicKey = phrasePublicKeyHex(mnemonic);
+  const phrasePublicKey = phrasePublicKeyHex(keypair);
   const nonce = await challenge();
   const message =
     mode === 'lookup' ? accountLookupMessage(phrasePublicKey, nonce) : phraseAccountMessage(phrasePublicKey, nonce);
-  const signature = await signMessage(mnemonic, message);
+  const signature = await signMessage(keypair, message);
   const res = await fetch('/api/auth/phrase-signin', {
     method: 'POST',
     credentials: 'include',
@@ -44,28 +46,36 @@ async function request(
   return data as WalletAuthSuccess;
 }
 
+function isNoAccount(e: unknown): boolean {
+  return e instanceof PhraseSignInError && e.code === 'no_account';
+}
+
 /**
- * Sign in with a recovery phrase. The phrase key finds its account: a Google/Apple account it
- * is a member of, or a phrase account. With `registerIfMissing`, a phrase with no account
- * becomes a new phrase account; without it, a missing account is an error.
+ * Sign in with a recovery phrase. The phrase's ML-DSA-65 key finds its account: a Google/Apple
+ * account it is a member of, or a phrase account. With `registerIfMissing`, a phrase with no
+ * account becomes a new phrase account; without it, a missing account is an error. Returns the
+ * phrase key, which the opener signs with.
  */
 export async function signInWithPhrase(
   mnemonic: string,
   state: string,
   options: { registerIfMissing: boolean },
-): Promise<WalletAuthSuccess> {
+): Promise<{ data: WalletAuthSuccess; keypair: Keypair }> {
+  const keypair = phraseKeypair(mnemonic);
   try {
-    return await request('lookup', mnemonic, state);
+    return { data: await request('lookup', keypair, state), keypair };
   } catch (e) {
-    if (e instanceof PhraseSignInError && e.code === 'no_account') {
-      if (options.registerIfMissing) return request('register', mnemonic, state);
-      throw new PhraseSignInError('no_account', "This phrase doesn't match an account.");
-    }
-    throw e;
+    if (!isNoAccount(e)) throw e;
   }
+  if (options.registerIfMissing) return registerPhraseAccount(mnemonic, state);
+  throw new PhraseSignInError('no_account', "This phrase doesn't match an account.");
 }
 
 /** Register a brand-new phrase account (create-wallet). */
-export function registerPhraseAccount(mnemonic: string, state: string): Promise<WalletAuthSuccess> {
-  return request('register', mnemonic, state);
+export async function registerPhraseAccount(
+  mnemonic: string,
+  state: string,
+): Promise<{ data: WalletAuthSuccess; keypair: Keypair }> {
+  const keypair = phraseKeypair(mnemonic);
+  return { data: await request('register', keypair, state), keypair };
 }

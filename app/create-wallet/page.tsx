@@ -7,7 +7,7 @@ import { BackgroundCells } from '@/components/ui/background-ripple-effect';
 import { SparklesCore } from '@/components/ui/sparkles';
 import { Button } from '@/components/ui/button';
 import { LoadingSpinner } from '@/components/ui/loading-spinner';
-import { DERIVATION_PATH, exportSigningKey, generateNewWallet, signMessage } from '@/lib/wallet';
+import { DERIVATION_PATH, exportSigningKey, generateNewWallet, phraseKeypair, signMessage } from '@/lib/wallet';
 import { completeWalletAuthFlow } from '@/lib/wallet-complete';
 import { registerPhraseAccount } from '@/lib/phrase-signin';
 import { MNEMONIC_RECOVERY_INFO, publishRootVault } from '@/lib/publish-vault';
@@ -76,7 +76,7 @@ export default function CreateWalletPage() {
         return;
       }
 
-      const data = await registerPhraseAccount(wallet.mnemonic, freshParams.state);
+      const { data } = await registerPhraseAccount(wallet.mnemonic, freshParams.state);
       if (!data.session_access_token) {
         setError('Could not store the encrypted wallet vault.');
         return;
@@ -110,12 +110,12 @@ export default function CreateWalletPage() {
         },
         recoveryPhrase: wallet.mnemonic,
         recoveryInfo: MNEMONIC_RECOVERY_INFO,
-        sign: (message) => signMessage(wallet.mnemonic, message),
+        sign: (message) => signMessage(phraseKeypair(wallet.mnemonic), message),
         usePasskey: false,
         passkey,
       })
       if (record.credentialId) await savePasskeyVault(record)
-      completeWalletAuthFlow(backupAuth, exportSigningKey(wallet.mnemonic), wallet.mnemonic)
+      completeWalletAuthFlow(backupAuth, exportSigningKey(phraseKeypair(wallet.mnemonic)), wallet.mnemonic)
       setWallet(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not finish sign in')
