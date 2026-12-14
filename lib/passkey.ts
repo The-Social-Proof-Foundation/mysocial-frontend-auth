@@ -82,6 +82,13 @@ export async function discoverPasskeyPrf(): Promise<{ credentialId: string; prfO
   }
 }
 
+/** The name a passkey manager shows: `0x1234ab…cdef1234 | MySocial`, as in mysocial-frontend. */
+function passkeyAccountName(address: string): string {
+  const trimmed = address.trim()
+  const short = trimmed.length > 16 ? `${trimmed.slice(0, 8)}…${trimmed.slice(-8)}` : trimmed
+  return `${short} | MySocial`
+}
+
 /** Create a passkey whose PRF output wraps the vault key. Null when this browser cannot enroll PRF. */
 export async function enrollPasskeyForVault(
   address: string,
@@ -94,8 +101,8 @@ export async function enrollPasskeyForVault(
         rp: { name: 'MySocial', id: passkeyRpId() },
         user: {
           id: asBuffer(crypto.getRandomValues(new Uint8Array(16))),
-          name: address,
-          displayName: 'MySocial wallet',
+          name: passkeyAccountName(address),
+          displayName: passkeyAccountName(address),
         },
         pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
         authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
